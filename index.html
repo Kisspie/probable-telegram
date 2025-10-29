@@ -1,0 +1,251 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>배드민턴 대진표 & 경기 결과 기록</title>
+<style>
+body{font-family:'Noto Sans KR',sans-serif;margin:0;background:#f7fafc;padding:20px;}
+.container{max-width:1200px;margin:0 auto;background:white;padding:20px;border-radius:12px;box-shadow:0 6px 20px rgba(0,0,0,0.05);}
+h1{margin-top:0;text-align:center;}
+input,select,button{padding:8px;margin:4px;border-radius:8px;border:1px solid #ccc;}
+button{background:#2563eb;color:white;border:none;cursor:pointer;}
+button:hover{background:#1d4ed8;}
+.players, .match, .leftovers, .storage, .scores{margin-top:10px;padding:10px;border-radius:8px;}
+.players{border:1px dashed #ccc;min-height:40px;}
+.match{background:#e0f2fe;margin-bottom:8px;padding:8px;border-radius:8px;}
+.leftovers{background:#fff3cd;border:1px solid #ffeeba;padding:8px;border-radius:8px;margin-top:10px;}
+.court{font-weight:bold;}
+.small{font-size:13px;color:#475569;margin-bottom:8px;}
+.delete-btn{background:#dc2626;color:white;border:none;border-radius:4px;padding:2px 6px;font-size:12px;cursor:pointer;margin-left:8px;}
+.delete-btn:hover{background:#b91c1c;}
+input.score-input{width:50px;}
+table{width:100%;border-collapse:collapse;margin-top:8px;}
+th,td{padding:6px;border-bottom:1px solid #eee;text-align:left;}
+.saved-item{margin:4px 0;padding:4px;border:1px solid #ccc;border-radius:6px;background:#f1f5f9;}
+.saved-item button{margin-left:4px;padding:2px 6px;font-size:12px;}
+</style>
+</head>
+<body>
+<div class="container">
+<h1>🏸 배드민턴 대진표 & 경기 결과 기록</h1>
+
+<!-- 선수 등록 -->
+<div>
+<input id="name" placeholder="이름 입력" />
+<select id="age"><option>20대</option><option>30대</option><option>40대</option><option>50대</option><option>60대</option></select>
+<select id="gender"><option>남자</option><option>여자</option></select>
+<select id="group"><option>A조</option><option>B조</option><option>C조</option><option>D조</option><option>E조</option></select>
+<input id="rating" type="number" min="0" max="100" placeholder="평점(0~100)" style="width:100px;" />
+<button onclick="addPlayer()">추가</button>
+</div>
+
+<!-- 등록 선수 목록 -->
+<div class="players" id="playerList">등록된 선수가 없습니다.</div>
+
+<!-- 대진표 생성/코트 -->
+<div style="margin-top:12px;">
+<select id="courtCount">
+<option>1</option><option>2</option><option>3</option><option>4</option><option>5</option><option>6</option><option>7</option><option selected>8</option>
+</select> 코트
+<button onclick="makeDraw(false)">전체 밸런스 대진표 생성</button>
+<button onclick="makeDraw(true)">조별 밸런스 대진표 생성</button>
+<button onclick="resetCourts()">코트 초기화</button>
+</div>
+
+<!-- 선수 명단 저장 -->
+<div class="storage">
+<h3>💾 선수 명단 저장/불러오기</h3>
+<input id="saveName" placeholder="저장 이름 입력" />
+<button onclick="savePlayers()">저장</button>
+<div id="savedLists"></div>
+</div>
+
+<!-- 대진표 -->
+<div id="draw"></div>
+
+<!-- 누적 점수 -->
+<div class="scores">
+<h3>📊 선수별 누적 점수</h3>
+<div id="playerScores"></div>
+</div>
+
+<script>
+//==================== 데이터 구조 ====================//
+let players = JSON.parse(localStorage.getItem('currentPlayers')) || [];
+let matchesData = JSON.parse(localStorage.getItem('matchesData')) || [];
+let playerScores = JSON.parse(localStorage.getItem('playerScores')) || {};
+let courtStatus = Array(8).fill(false);
+
+//==================== 선수 관리 ====================//
+function saveCurrent(){
+  localStorage.setItem('currentPlayers', JSON.stringify(players));
+  localStorage.setItem('matchesData', JSON.stringify(matchesData));
+  localStorage.setItem('playerScores', JSON.stringify(playerScores));
+}
+
+function addPlayer(){
+  const name=document.getElementById('name').value.trim();
+  const age=document.getElementById('age').value;
+  const gender=document.getElementById('gender').value;
+  let group=document.getElementById('group').value;
+  const rating=parseInt(document.getElementById('rating').value);
+  if(!name || isNaN(rating)) return alert('이름과 평점을 입력하세요!');
+  if(players.length>=50) return alert('최대 50명까지 등록 가능합니다.');
+  if(rating>=81) group='A조'; else if(rating>=61) group='B조'; else if(rating>=41) group='C조'; else if(rating>=21) group='D조'; else group='E조';
+  players.push({name,age,gender,group,rating});
+  document.getElementById('name').value='';
+  document.getElementById('rating').value='';
+  renderPlayers();
+  saveCurrent();
+}
+
+function deletePlayer(index){
+  if(!confirm(players[index].name+' 선수를 삭제하시겠습니까?')) return;
+  players.splice(index,1);
+  renderPlayers();
+  saveCurrent();
+}
+
+//==================== 등록 선수 렌더링 ====================//
+function renderPlayers(){
+  const list=document.getElementById('playerList');
+  if(players.length===0){ list.innerHTML='등록된 선수가 없습니다.'; return; }
+  list.innerHTML=players.map((p,i)=>`<div>${i+1}. ${p.name} (${p.age}, ${p.gender}, ${p.group}, 평점:${p.rating})
+    <button class='delete-btn' onclick='deletePlayer(${i})'>삭제</button>
+    <button class='delete-btn' onclick='savePlayerToList(${i})'>명단 저장</button>
+  </div>`).join('');
+}
+
+//==================== 명단 저장 ====================//
+function savePlayerToList(index){
+  let savedLists = JSON.parse(localStorage.getItem('savedLists') || '[]');
+  savedLists.push(players[index]);
+  localStorage.setItem('savedLists', JSON.stringify(savedLists));
+  renderSavedLists();
+}
+
+function renderSavedLists(){
+  const div = document.getElementById('savedLists');
+  let savedLists = JSON.parse(localStorage.getItem('savedLists') || '[]');
+  if(savedLists.length===0){ div.innerHTML='저장된 명단이 없습니다.'; return; }
+  div.innerHTML = savedLists.map((p,i)=>`<div class="saved-item">${p.name} (${p.age}, ${p.gender}, ${p.group}, 평점:${p.rating})
+    <button onclick='loadSavedPlayer(${i})'>대진표 추가</button>
+    <button onclick='deleteSavedPlayer(${i})'>삭제</button>
+  </div>`).join('');
+}
+
+function loadSavedPlayer(index){
+  let savedLists = JSON.parse(localStorage.getItem('savedLists') || '[]');
+  players.push(savedLists[index]);
+  renderPlayers();
+  saveCurrent();
+}
+
+function deleteSavedPlayer(index){
+  let savedLists = JSON.parse(localStorage.getItem('savedLists') || '[]');
+  savedLists.splice(index,1);
+  localStorage.setItem('savedLists', JSON.stringify(savedLists));
+  renderSavedLists();
+}
+
+//==================== 대진표 생성 ====================//
+function shuffle(array){ for(let i=array.length-1;i>0;i--){ const j=Math.floor(Math.random()*(i+1)); [array[i],array[j]]=[array[j],array[i]];} return array; }
+
+function makeDraw(byGroup){
+  if(players.length<4) return alert('최소 4명 이상 등록해야 합니다.');
+  let targetPlayers=players;
+  if(byGroup){
+    let group=prompt('대진표를 생성할 조(A~E) 입력').toUpperCase();
+    let filtered=players.filter(p=>p.group===group+'조');
+    if(filtered.length<4){ filtered=players.sort((a,b)=>Math.abs(a.rating-50)-Math.abs(b.rating-50)).slice(0,Math.max(4,filtered.length)); }
+    targetPlayers=filtered;
+  }
+  targetPlayers=targetPlayers.sort((a,b)=>b.rating-a.rating);
+  const matches=[];
+  while(targetPlayers.length>=4 && matches.length<8){
+    const team1=[targetPlayers.shift(),targetPlayers.pop()];
+    const team2=[targetPlayers.shift(),targetPlayers.pop()];
+    const avg1=(team1[0].rating+team1[1].rating)/2;
+    const avg2=(team2[0].rating+team2[1].rating)/2;
+    const diff=Math.abs(avg1-avg2);
+    if(diff<=30){
+      const match={team1,team2,scoreA:0,scoreB:0};
+      matches.push(match);
+    }
+  }
+  matchesData=matches;
+  renderMatches();
+  saveCurrent();
+}
+
+//==================== 대진표 렌더링 + 점수 입력 ====================//
+function renderMatches(){
+  const output=document.getElementById('draw');
+  if(matchesData.length===0){ output.innerHTML='대진표가 없습니다.'; return; }
+  let html='';
+  matchesData.forEach((m,i)=>{
+    html+=`<div class='match'><b>${i+1}코트</b>: ${m.team1[0].name}, ${m.team1[1].name} vs ${m.team2[0].name}, ${m.team2[1].name}<br>
+      점수: <input type='number' class='score-input' min='0' max='25' value='${m.scoreA}' onchange='updateScore(${i},"A",this.value)'> vs 
+             <input type='number' class='score-input' min='0' max='25' value='${m.scoreB}' onchange='updateScore(${i},"B",this.value)'> 
+      ${m.scoreA>=25?m.team1.map(p=>p.name).join(',')+' 승리':''}
+      ${m.scoreB>=25?m.team2.map(p=>p.name).join(',')+' 승리':''}
+    </div>`;
+  });
+  output.innerHTML=html;
+  renderPlayerScores();
+}
+
+//==================== 점수 업데이트 ====================//
+function updateScore(index,team,val){
+  val=parseInt(val); if(isNaN(val)||val<0) val=0; if(val>25) val=25;
+  const match=matchesData[index];
+  if(team==='A') match.scoreA=val; else match.scoreB=val;
+  // 누적 점수 계산
+  [match.team1,match.team2].forEach((teamArr,tidx)=>{
+    const score=tidx===0?match.scoreA:match.scoreB;
+    teamArr.forEach(p=>{
+      if(!playerScores[p.name]) playerScores[p.name]=0;
+      let prev=0;
+      matchesData.forEach(md=>{
+        [md.team1,md.team2].forEach((ta,ti)=>{
+          if(ta.some(pl=>pl.name===p.name)){ prev += (ti===0?md.scoreA:md.scoreB); }
+        })
+      })
+      playerScores[p.name]=prev;
+    });
+  });
+  renderMatches();
+  saveCurrent();
+}
+
+//==================== 누적 점수 렌더링 ====================//
+function renderPlayerScores(){
+  const div=document.getElementById('playerScores');
+  const names=Object.keys(playerScores).sort();
+  if(names.length===0){ div.innerHTML='점수 데이터가 없습니다.'; return; }
+  let html='<table><tr><th>선수</th><th>총점</th></tr>';
+  names.forEach(n=>{ html+=`<tr><td>${n}</td><td>${playerScores[n]}</td></tr>`; });
+  html+='</table>';
+  div.innerHTML=html;
+}
+
+//==================== 코트 초기화 ====================//
+function resetCourts(){
+  if(matchesData.length>0){
+    if(!confirm('코트 초기화 시 점수 데이터를 유지하시겠습니까?\n확인: 유지, 취소: 제거')) matchesData=[],playerScores={};
+  }
+  courtStatus=Array(8).fill(false);
+  renderMatches();
+  renderPlayerScores();
+  saveCurrent();
+}
+
+// 초기 렌더링
+renderPlayers();
+renderSavedLists();
+renderMatches();
+renderPlayerScores();
+</script>
+</body>
+</html>
